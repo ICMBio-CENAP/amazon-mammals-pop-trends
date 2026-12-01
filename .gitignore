@@ -6,7 +6,9 @@
 *.txt
 *.csv
 *.xlsx
-res_tss_multiregion.rds
+*.jpeg
+*.png
+*.kml
 github-token.R
 .positai
 bin/
