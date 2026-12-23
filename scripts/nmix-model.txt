@@ -1,0 +1,185 @@
+# Programa Monitora | hierarchical multi-species N-mixture model
+# Author: Elildo Carvalho Jr (ICMBio/CENAP) | Updated: 2026-12-18
+# AI assistance: Parameterization and debugging support by Gemini (Google); verified by author
+
+model {
+
+  ##----- Global-level priors
+
+  # abundance global intercept and baseline dispersion
+  mu.a0.global ~ dunif(-5, 5)
+  
+  sigma.a0.pa.global ~ dunif(0, 1.5)
+  tau.a0.pa.global <- pow(sigma.a0.pa.global, -2)
+
+  sigma.a0.sp.global ~ dunif(0, 1.5)
+  tau.a0.sp.global <- pow(sigma.a0.sp.global, -2)
+
+  # Detection global priors (additive PA + species + residual structure, non-centered)
+  mu.b0.global ~ dnorm(0, 0.5)
+  
+  sigma.b0.pa.global ~ dunif(0, 1.5)
+  sigma.b0.sp.global ~ dunif(0, 1.5)
+  sigma.b0.resid ~ dunif(0, 1)
+
+  # hyperpriors for species-level observation SD (OLRE for overdispersion, logit scale)
+  #mu.sigma.obs ~ dunif(0, 1)
+  #sd.sigma.obs ~ dunif(0, 0.5)
+  #tau.sigma.obs <- pow(sd.sigma.obs, -2)
+  
+  # alternative: non-centered, log scale
+  mu.sigma.obs ~ dunif(0.01, 1.0)
+  log_mu_sigma_obs <- log(mu.sigma.obs)
+  sd.log.sigma.obs ~ dunif(0, 1.0)
+
+
+  ##----- Species-level priors
+  
+  for (sp in 1:n_species) {
+    # species baseline abundance offset around global mean
+    a0_sp[sp] ~ dnorm(0, tau.a0.sp.global)
+
+    # non-centered species baseline detection offset (shared across PAs)
+    z.b0.sp[sp] ~ dnorm(0, 1)
+    b0_sp[sp] <- sigma.b0.sp.global * z.b0.sp[sp]
+
+    # species random effect on population trend r
+    eps_sp_r[sp] ~ dnorm(0, tau.sp.r)
+
+    # species-specific SD for visit-level random effect (regularized, logit scale)
+    #sigma.obs.sp[sp] ~ dnorm(mu.sigma.obs, tau.sigma.obs) T(0, 1.5)
+    #tau.obs.sp[sp] <- pow(sigma.obs.sp[sp], -2)
+    
+    # alternative: non-centered species-specific SD
+    z.sigma.obs[sp] ~ dnorm(0, 1)
+    sigma.obs.sp[sp] <- min(exp(log_mu_sigma_obs + sd.log.sigma.obs * z.sigma.obs[sp]), 1.5)
+    tau.obs.sp[sp] <- pow(sigma.obs.sp[sp], -2)
+    
+  }
+
+
+  ##----- PA-level priors
+  
+  for (pa in 1:npa) {
+    # PA offset around global mean
+    a0_pa[pa] ~ dnorm(0, tau.a0.pa.global)
+
+    # non-centered PA baseline detection offset (e.g. observer/habitat visibility)
+    z.b0.pa[pa] ~ dnorm(0, 1)
+    b0_pa[pa] <- sigma.b0.pa.global * z.b0.pa[pa]
+
+    # year random effect SD pooled by PA for detection
+    sigma.year.pa[pa] ~ dunif(0, 1)
+    tau.year.pa[pa] <- pow(sigma.year.pa[pa], -2)
+
+    # PA random effect on population trend r
+    eps_pa_r[pa] ~ dnorm(0, tau.pa.r)
+  }
+
+
+  ##----- GLM priors for r[j]
+  
+  b0_r ~ dnorm(0, 1)
+
+  # continuous covariate slopes (standardized in jags_data)
+  b_forest_loss ~ dnorm(0, 1)
+  b_area ~ dnorm(0, 1)
+  b_hunt ~ dnorm(0, 1)
+  b_pop_size ~ dnorm(0, 1)
+  b_body_mass ~ dnorm(0, 1)
+
+  # categorical covariate effects (reference category = 1 fixed at 0 for identifiability)
+  b_mgmt[1] <- 0
+  for (m in 2:n_mgmt) {
+    b_mgmt[m] ~ dnorm(0, 1)
+  }
+
+  b_troph[1] <- 0
+  for (t in 2:n_troph) {
+    b_troph[t] ~ dnorm(0, 1)
+  }
+
+  b_threat[1] <- 0
+  for (th in 2:n_threat) {
+    b_threat[th] ~ dnorm(0, 1)
+  }
+
+  # hyperpriors for species and PA random effects on r[j]
+  sigma.sp.r ~ dunif(0, 1.5)
+  tau.sp.r <- pow(sigma.sp.r, -2)
+
+  sigma.pa.r ~ dunif(0, 1.5)
+  tau.pa.r <- pow(sigma.pa.r, -2)
+
+  # residual SD of r[j] around regression mean
+  sigma.r.resid ~ dunif(0, 1.5)
+  tau.r.resid <- pow(sigma.r.resid, -2)
+
+
+  ##----- Population/PA combination parameters
+  # (using flat indexing: j = 1:n_pa_pop_combos)
+  # (in the paper, intuitive indexing used instead)
+  
+  for (j in 1:n_pa_pop_combos) {
+    # additive baseline abundance combining PA and species-level offsets
+    a0[j] <- mu.a0.global + a0_pa[pa_map[j]] + a0_sp[sp_map[j]]
+
+    mu.r[j] <- b0_r +
+      b_forest_loss * forest_loss_j[j] +
+      b_area * area_j[j] +
+      b_hunt * hunt_j[j] +
+      b_pop_size * pop_size_j[j] +
+      b_body_mass * body_mass_j[j] +
+      b_mgmt[mgmt_j[j]] +
+      b_troph[troph_j[j]] +
+      b_threat[threat_j[j]] +
+      eps_pa_r[pa_map[j]] +
+      eps_sp_r[sp_map[j]]
+
+    r[j] ~ dnorm(mu.r[j], tau.r.resid)
+
+    # additive, non-centered baseline detection combining global, PA, species, and combo residual
+    z.b0[j] ~ dnorm(0, 1)
+    b0[j] <- mu.b0.global + b0_pa[pa_map[j]] + b0_sp[sp_map[j]] + sigma.b0.resid * z.b0[j]
+  }
+
+
+  ##----- Random Effects
+  
+  # year random effect on detection pooled by PA (pa_combo_year[py])
+  for (py in 1:n_combo_years) {
+    eps_year[py] ~ dnorm(0, tau.year.pa[pa_combo_year[py]])
+  }
+
+
+  ##----- Likelihood (Poisson abundance + logit-normal detection ubservations)
+  
+  for (u in 1:n_units) {
+    log(lambda[u]) <- a0[combo_unit[u]] +
+      r[combo_unit[u]] * (year_unit[u] - 1)
+
+    n[u] ~ dpois(lambda[u]) #T(0, 250) # truncated at 250 to facilitate mixing
+  }
+
+  for (i in 1:nobs) {
+    logit_p_base[i] <- b0[combo_obs[i]] +
+      eps_year[combo_year_obs[i]]
+
+    eps_obs[i] ~ dnorm(0, tau.obs.sp[sp_obs[i]])
+    logit(p[i]) <- logit_p_base[i] + eps_obs[i]
+
+    y[i] ~ dbin(p[i], n[unit_obs[i]])
+
+    # [CHANGE 2 - PPC / MEMORY]
+    # Keep these lines if you want to compute PPC in a separate chunked/streaming
+    # rjags pass AFTER fitting. If you do NOT plan to run a separate PPC pass
+    # from this model file, comment these 5 lines out so JAGS doesn't waste time
+    # sampling replicate nodes during the main fit.
+    eps_obs.rep[i] ~ dnorm(0, tau.obs.sp[sp_obs[i]])
+    logit(p.rep[i]) <- logit_p_base[i] + eps_obs.rep[i]
+    y.rep[i] ~ dbin(p.rep[i], n[unit_obs[i]])
+
+    # expected count using baseline detection probability
+    exp_obs[i] <- n[unit_obs[i]] * ilogit(logit_p_base[i])
+  }
+}
