@@ -200,16 +200,6 @@ lpi_all <- lpi_comparison |>
         panel.grid.minor = element_blank())
 lpi_all
 
-ggsave(plot = last_plot(),
-       scale = 4,
-       units = "cm",
-       width = 8,
-       height = 6,
-       dpi = 300,
-       "results/lpi.jpeg")
-# common recommendation: widths 6-8 cm (single column) or 16-18 cm (double column)
-#maximum height of around 27 cm
-
 
 # plot LPI for early cohort only
 lpi_early <- lpi_comparison |>
@@ -237,15 +227,6 @@ lpi_early <- lpi_comparison |>
 
 lpi_early
 
-ggsave(plot = last_plot(),
-       scale = 4,
-       units = "cm",
-       width = 8,
-       height = 6,
-       dpi = 300,
-       "results/lpi_early_coh.jpeg")
-
-
 # plot LPI multipanel
 tag_theme <- theme(
   plot.tag.location = "panel",
@@ -265,16 +246,3 @@ ggsave(plot = last_plot(),
        height = 3,
        dpi = 300,
        "results/lpi_multipanel.jpeg")
-
-#----- some additional checks
-
-# A. check distribution of r (and r_pa / r_sp) posterior means
-r_sum <- res$summary[grep("^r\\[", rownames(res$summary)), , drop = FALSE]
-cat("Proportion of r posterior means < 0:", mean(r_sum[, "mean"] < 0), "\n")
-print(summary(r_sum[, "mean"]))
-
-# B. check if number of transect units per (pa, sp_idx, year) grows over time
-units_df %>%
-  mutate(year = year + 2013) %>%
-  count(year, name = "n_unit_rows") %>%
-  arrange(year)
