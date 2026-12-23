@@ -4,7 +4,7 @@
 # with long-format (flat indexing) likelihood
 # author: Elildo Carvalho Jr @ICMBio/CENAP
 #
-# NB! requires model in txt file (scripts/model-20261201.txt)
+# NB! requires model in txt file (scripts/nmix-model.txt)
 # AI assistance: data-prep for flat-indexing refactoring,
 # and debugging support by Gemini (Google); verified by author
 # ==============================================================================
@@ -49,10 +49,6 @@ params <- c(
   "mu.b0.global", "sigma.b0.pa.global", "sigma.b0.sp.global", "sigma.b0.resid",
   "mu.sigma.obs", "sigma.obs.sp",
   "eps_year"
-  
-  # PPC summaries
-  #"y.rep", "exp_obs"
-  #"fit.obs", "fit.rep", "bayesian.p"
 )
 
 # get largest count for each unit (ensures initial n >= max observed)
@@ -64,16 +60,6 @@ unit_inits <- units_df |>
   left_join(unit_max_y, by = "unit_id") |>
   arrange(unit_id) |>
   mutate(init_n = pmax(max_y + 1L, 1L, na.rm = TRUE))
-
-# inits <- function() {
-#   list(
-#     n            = unit_inits$init_n+2,
-#     mu.a0.global = rnorm(1, 0, 0.5),
-#     mu.b0.global = rnorm(1, 0, 0.5),
-#     b0_r         = rnorm(1, 0, 0.2)
-#   )
-# }
-
 
 inits <- function() {
   list(
