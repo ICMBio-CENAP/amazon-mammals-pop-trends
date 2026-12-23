@@ -23,15 +23,10 @@ model {
   sigma.b0.resid ~ dunif(0, 1)
 
   # hyperpriors for species-level observation SD (OLRE for overdispersion, logit scale)
-  #mu.sigma.obs ~ dunif(0, 1)
-  #sd.sigma.obs ~ dunif(0, 0.5)
-  #tau.sigma.obs <- pow(sd.sigma.obs, -2)
+  mu.sigma.obs ~ dunif(0, 1)
+  sd.sigma.obs ~ dunif(0, 0.5)
+  tau.sigma.obs <- pow(sd.sigma.obs, -2)
   
-  # alternative: non-centered, log scale
-  mu.sigma.obs ~ dunif(0.01, 1.0)
-  log_mu_sigma_obs <- log(mu.sigma.obs)
-  sd.log.sigma.obs ~ dunif(0, 1.0)
-
 
   ##----- Species-level priors
   
@@ -47,12 +42,7 @@ model {
     eps_sp_r[sp] ~ dnorm(0, tau.sp.r)
 
     # species-specific SD for visit-level random effect (regularized, logit scale)
-    #sigma.obs.sp[sp] ~ dnorm(mu.sigma.obs, tau.sigma.obs) T(0, 1.5)
-    #tau.obs.sp[sp] <- pow(sigma.obs.sp[sp], -2)
-    
-    # alternative: non-centered species-specific SD
-    z.sigma.obs[sp] ~ dnorm(0, 1)
-    sigma.obs.sp[sp] <- min(exp(log_mu_sigma_obs + sd.log.sigma.obs * z.sigma.obs[sp]), 1.5)
+    sigma.obs.sp[sp] ~ dnorm(mu.sigma.obs, tau.sigma.obs) T(0, 1.5)
     tau.obs.sp[sp] <- pow(sigma.obs.sp[sp], -2)
     
   }
@@ -118,7 +108,7 @@ model {
 
   ##----- Population/PA combination parameters
   # (using flat indexing: j = 1:n_pa_pop_combos)
-  # (in the paper, intuitive indexing used instead)
+  # (in the paper, intuitive indexing was used instead)
   
   for (j in 1:n_pa_pop_combos) {
     # additive baseline abundance combining PA and species-level offsets
@@ -170,16 +160,5 @@ model {
 
     y[i] ~ dbin(p[i], n[unit_obs[i]])
 
-    # [CHANGE 2 - PPC / MEMORY]
-    # Keep these lines if you want to compute PPC in a separate chunked/streaming
-    # rjags pass AFTER fitting. If you do NOT plan to run a separate PPC pass
-    # from this model file, comment these 5 lines out so JAGS doesn't waste time
-    # sampling replicate nodes during the main fit.
-    eps_obs.rep[i] ~ dnorm(0, tau.obs.sp[sp_obs[i]])
-    logit(p.rep[i]) <- logit_p_base[i] + eps_obs.rep[i]
-    y.rep[i] ~ dbin(p.rep[i], n[unit_obs[i]])
-
-    # expected count using baseline detection probability
-    exp_obs[i] <- n[unit_obs[i]] * ilogit(logit_p_base[i])
   }
 }
